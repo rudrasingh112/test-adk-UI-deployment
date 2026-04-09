@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chatbot UI</title>
+    <style>
+        body { font-family: sans-serif; background: #f4f4f9; display: flex; justify-content: center; padding: 20px; }
+        #chat-container { width: 100%; max-width: 500px; background: white; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); overflow: hidden; }
+        #messages { height: 400px; overflow-y: auto; padding: 20px; border-bottom: 1px solid #ddd; }
+        .message { margin-bottom: 15px; padding: 10px; border-radius: 5px; }
+        .user { background: #e3f2fd; text-align: right; }
+        .bot { background: #f1f1f1; text-align: left; }
+        .input-area { display: flex; padding: 10px; }
+        input { flex: 1; padding: 10px; border: 1px solid #ddd; border-radius: 4px; outline: none; }
+        button { padding: 10px 20px; background: #007bff; color: white; border: none; border-radius: 4px; margin-left: 5px; cursor: pointer; }
+        button:disabled { background: #ccc; }
+    </style>
+</head>
+<body>
+
+<div id="chat-container">
+    <div id="messages"></div>
+    <div class="input-area">
+        <input type="text" id="userInput" placeholder="Type a message..." autocomplete="off">
+        <button id="sendBtn" disabled>Send</button>
+    </div>
+</div>
+
+<script>
+    const APP_NAME = "lets_deploy_agent";
+    const USER_ID = "web-user-03";
+    const BASE_URL = "https://test-deploy-565385514388.us-central1.run.app";
+    
+    let sessionId = null;
+
+    const messagesDiv = document.getElementById('messages');
+    const userInput = document.getElementById('userInput');
+    const sendBtn = document.getElementById('sendBtn');
+
+    // 1. Initialize Session on Page Load
+    async function initSession() {
+        appendMessage('bot', 'Initializing session...');
+        try {
+            const response = await fetch(`${BASE_URL}/apps/${APP_NAME}/users/${USER_ID}/sessions`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' }
+            });
+            const data = await response.json();
+            sessionId = data.id;
+            appendMessage('bot', 'Connected! How can I help?');
+            sendBtn.disabled = false;
+        } catch (error) {
+            appendMessage('bot', 'Error: Could not connect to the server.');
+            console.error(error);
+        }
+    }
+
+    // 2. Send Message function
+    async function sendMessage() {
+    const text = userInput.value.trim();
+    if (!text || !sessionId) return;
+
+    console.log("DEBUG: sendMessage called");
+    
+    // 1. Display the user's message in the UI
+    appendMessage('user', text);
+    userInput.value = '';
+    sendBtn.disabled = true;
+
+    try {
+        console.log("Starting fetch to /run endpoint...");
+        const response = await fetch(`${BASE_URL}/run`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                app_name: APP_NAME,
+                user_id: USER_ID,
+                session_id: sessionId,
+                new_message: {
+                    parts: [{ text: text }]
+                }
+            })
+        });
+        
+        console.log("Response received, status:", response.status);
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        console.log("Parsing response as JSON...");
+        const data = await response.json();
+        console.log("✓ JSON parsed successfully");
+        console.log("Full API Response:", JSON.stringify(data, null, 2));
+
+        let botReply = "Sorry, I couldn't process that response.";
+        
+        // Response is an array with one object
+        if (Array.isArray(data)) {
+            console.log("✓ Response is an array, length:", data.length);
+            if (data.length > 0) {
+                console.log("First item:", JSON.stringify(data[0], null, 2));
+                if (data[0].content) {
+                    console.log("✓ Has content");
+                    if (data[0].content.parts) {
+                        console.log("✓ Has parts, length:", data[0].content.parts.length);
+                        if (data[0].content.parts[0]) {
+                            console.log("✓ Has parts[0]:", data[0].content.parts[0]);
+                            botReply = data[0].content.parts[0].text;
+                            console.log("✓✓ Successfully extracted:", botReply);
+                        }
+                    }
+                }
+            }
+        } else {
+            console.log("✗ Response is NOT an array, type:", typeof data);
+        }
+
+        console.log("Final reply to display:", botReply);
+        appendMessage('bot', botReply);
+    } catch (error) {
+        console.error("API Error caught:", error);
+        console.error("Error stack:", error.stack);
+        appendMessage('bot', 'Error: Failed to get response from the agent.');
+    } finally {
+        sendBtn.disabled = false;
+    }
+}
+
+    function appendMessage(role, text) {
+        const msgHtml = `<div class="message ${role}">${text}</div>`;
+        messagesDiv.innerHTML += msgHtml;
+        messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    sendBtn.addEventListener('click', sendMessage);
+    userInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessage(); });
+
+    // Execute init on load
+    initSession();
+</script>
+
+</body>
+</html>
